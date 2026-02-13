@@ -1,0 +1,12 @@
+<PostureConfig>
+
+    <Shoulders>
+        <DeviationThreshold>5</DeviationThreshold>
+        <HorizontalAngle>180</HorizontalAngle>
+    </Shoulders>
+
+    <Head>
+        <RatioThreshold>0.02</RatioThreshold>
+    </Head>
+
+</PostureConfig>

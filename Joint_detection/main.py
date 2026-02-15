@@ -1,10 +1,19 @@
 import cv2
 import mediapipe as mp
 import helpers
-import posture_recognition
 import time
+import ui.renderer as renderer
+from checks.shoulder import ShoulderCheck
+from checks.head import HeadCheck
+from config.params import ConfigLoader
 
 print(mp.__version__)
+
+config_loader = ConfigLoader()
+config = config_loader.load()
+
+shoulder_check = ShoulderCheck() # Should handle its own config or accept it? Logic says inner load.
+head_check = HeadCheck(config) # Requires config now
 
 # Initialize MediaPipe Pose
 mp_pose = mp.solutions.pose
@@ -22,7 +31,12 @@ important_points = [0, 11, 12] #all the necessary points
 
 points = {} #dictionary to store points
 
-Pr = posture_recognition.PostureRecognition()
+# Pr = posture_recognition.PostureRecognition()
+render = renderer.Renderer()
+
+print("System Ready. Press 'C' to Calibrate (Head), 'ESC' to Exit.")
+
+last_time = time.time()
 
 while True:
     ret, frame = cap.read()
@@ -50,53 +64,43 @@ while True:
             # Draw point
             cv2.circle(frame, (x, y), 8, (255, 0, 0), -1)
         
-        nose = points[0]
-        left_shoulder = points[11]
-        right_shoulder = points[12]
-        
         #finding the center between shoulders
-        shoulder_center = helpers.get_line_center(left_shoulder,right_shoulder)
+        shoulder_center = helpers.get_midpoint(points)
 
         cv2.circle(frame, (shoulder_center[0], shoulder_center[1]), 8, (0, 255, 0), -1)
 
         key = cv2.waitKey(1) & 0xFF
 
-        if key == ord('c'):
-            Pr.start_baseline_calibration()
-
-        if Pr.baseline_ratio is None and Pr._baseline_start_time is not None:
-            done = Pr.collect_baseline_sample(
-                left_shoulder, right_shoulder, nose, shoulder_center
-            )
-
-            helpers.show_on_frame("Calibrating... Sit straight")
-
-            if done:
-                baseline = Pr.finalize_baseline()
-                helpers.show_on_frame(f"Baseline set: {baseline:.3f}")
-
         # get_line_tilt(frame,left_shoulder,right_shoulder)
 
         '''calculating the angle instead of tilt as user can move forward/backward which can break'''
 
-        Pr.get_shoulder_status(frame,left_shoulder,right_shoulder)
-        Pr.head_pitch_status(frame,left_shoulder,right_shoulder,shoulder_center,nose)
+        # Pr.get_shoulder_status(frame, points, render)
+        shoulder_check.calculate(frame,points, render)
+        head_check.calculate(frame, points, render, key)
 
         #nose to left_shoulder
-        cv2.line(frame, nose, left_shoulder, (255, 0, 0), 2)
-
+        render.draw_connection(frame, points[0],points[11])
+        
         #nose to right_shoulder
-        cv2.line(frame, nose, right_shoulder, (255, 0, 0), 2)
+        render.draw_connection(frame, points[0],points[12])
 
         #nose to center of shoulders
-        cv2.line(frame, nose, shoulder_center, (255, 0, 0), 2)
+        render.draw_connection(frame, points[0],shoulder_center)
 
-        helpers.render_frame_logs(frame)
-        helpers.clear_frame_logs()
+        render.render_frame_logs(frame)
+        render.clear_frame_logs()
+
+        curr_time = time.time()
+        fps = 1 / (curr_time - last_time) if curr_time > last_time else 0
+        last_time = curr_time
+        cv2.putText(frame, f"FPS: {int(fps)}", (w - 100, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 0), 2)
+
 
     cv2.imshow("Selected Landmarks Only", frame)
 
-    if cv2.waitKey(1) & 0xFF == 27:
+    #press escape to exit
+    if key == 27:
         break
 
 cap.release()
